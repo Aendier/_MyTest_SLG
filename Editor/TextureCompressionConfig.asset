@@ -20,6 +20,7 @@ MonoBehaviour:
     - {fileID: 102900000, guid: fae7bb80d3b46644db6f5ca4729c3038, type: 3}
     - {fileID: 102900000, guid: d588f35a6c24b8042a833dc0ac674d09, type: 3}
     - {fileID: 102900000, guid: 9576c3eb3bfdb444f8ea10e3ff0657c7, type: 3}
+    ExcludedFolders: []
     IncludeSubfolders: 1
     Platform: 0
     Format: 50
@@ -28,7 +29,10 @@ MonoBehaviour:
     Enabled: 1
     Folders:
     - {fileID: 102900000, guid: 816e2108471c3a642b0c4699d9ade1e9, type: 3}
+    ExcludedFolders:
+    - {fileID: 102900000, guid: e05537a93964fe042b0e34730bb2b6cd, type: 3}
+    - {fileID: 102900000, guid: 57ec7b2dc7808424e85f4017e2712464, type: 3}
     IncludeSubfolders: 1
     Platform: 0
-    Format: 52
+    Format: 51
     IncludeSpriteAtlases: 0

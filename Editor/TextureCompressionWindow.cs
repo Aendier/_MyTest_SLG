@@ -16,7 +16,7 @@ namespace UIR.EditorTools
 
         [ShowInInspector, InlineEditor(InlineEditorObjectFieldModes.Hidden), PropertyOrder(-1)]
         [LabelText("压缩格式规则（保存后手动应用）")]
-        [InfoBox("每套规则可关联多个文件夹，列表靠前的启用规则优先。只修改选定平台的压缩格式；保留尺寸、编码质量、Mipmap、Read/Write 和 Sprite 数据。保存配置不会自动修改图片。应用期间暂时暂停统一导入工具的自动预设，完成后恢复原开关。")]
+        [InfoBox("每套规则可关联多个包含目录和排除目录。只修改选定平台的压缩格式；保留尺寸、编码质量、Mipmap、Read/Write 和 Sprite 数据。保存配置不会自动修改图片。应用期间暂时暂停统一导入工具的自动预设，完成后恢复原开关。")]
         // InlineEditor 会继承承载属性的只读状态，需要 setter 才能编辑内部规则。
         private TextureCompressionConfig Config
         {
@@ -169,16 +169,34 @@ namespace UIR.EditorTools
         {
             var textures = new Dictionary<TextureCompressionRule, int>();
             var atlases = new Dictionary<TextureCompressionRule, int>();
+            var conflicts = new List<string>();
             foreach (string path in paths)
             {
-                TextureCompressionRule rule = config.FindRule(path);
-                if (rule == null)
+                List<TextureCompressionRule> matchingRules = config.FindMatchingRules(path);
+                if (matchingRules.Count == 0)
                     continue;
+                if (matchingRules.Count > 1)
+                {
+                    string ruleNames = string.Join("、", matchingRules.ConvertAll(rule => rule.RuleName).ToArray());
+                    conflicts.Add(path + "（" + ruleNames + "）");
+                    continue;
+                }
+
+                TextureCompressionRule rule = matchingRules[0];
                 var counts = AssetImporter.GetAtPath(path) is TextureImporter ? textures : atlases;
                 counts.TryGetValue(rule, out int count);
                 counts[rule] = count + 1;
             }
             var text = new StringBuilder($"共匹配 {paths.Count} 个资源，只修改压缩格式。\n");
+            if (conflicts.Count > 0)
+            {
+                text.AppendLine($"规则冲突：{conflicts.Count} 个资源，必须调整规则后才能应用。\n");
+                int maxConflictLines = Math.Min(conflicts.Count, 12);
+                for (int index = 0; index < maxConflictLines; index++)
+                    text.AppendLine("  冲突：" + conflicts[index]);
+                if (conflicts.Count > maxConflictLines)
+                    text.AppendLine($"  ……其余 {conflicts.Count - maxConflictLines} 个冲突未展开");
+            }
             if (config.Rules != null)
             {
                 foreach (TextureCompressionRule rule in config.Rules)
@@ -187,7 +205,9 @@ namespace UIR.EditorTools
                         continue;
                     textures.TryGetValue(rule, out int textureCount);
                     atlases.TryGetValue(rule, out int atlasCount);
-                    text.AppendLine($"{rule.RuleName}：图片 {textureCount}，图集 {atlasCount}；{rule.Platform} / {rule.Format}");
+                    int includeCount = rule.Folders?.Count ?? 0;
+                    int excludeCount = rule.ExcludedFolders?.Count ?? 0;
+                    text.AppendLine($"{rule.RuleName}：图片 {textureCount}，图集 {atlasCount}；包含目录 {includeCount}，排除目录 {excludeCount}；{rule.Platform} / {rule.Format}");
                 }
             }
             return text.ToString();
@@ -200,6 +220,13 @@ namespace UIR.EditorTools
                 return;
             List<string> paths = _savedConfig.FindCandidateAssetPaths();
             _result = BuildSummary(_savedConfig, paths);
+            List<string> conflicts = _savedConfig.FindConflictingAssetPaths(paths);
+            if (conflicts.Count > 0)
+            {
+                _result += "\n请调整包含目录、排除目录或规则范围后重新预览。";
+                EditorUtility.DisplayDialog("存在规则冲突", _result, "确定");
+                return;
+            }
             if (paths.Count == 0 || !EditorUtility.DisplayDialog("应用压缩格式", _result, "应用", "取消"))
                 return;
 
@@ -210,6 +237,10 @@ namespace UIR.EditorTools
 
         internal static string ApplyRules(TextureCompressionConfig config, List<string> paths, bool showProgress)
         {
+            List<string> conflicts = config?.FindConflictingAssetPaths(paths);
+            if (conflicts != null && conflicts.Count > 0)
+                return $"检测到 {conflicts.Count} 个规则冲突，未应用任何资源。";
+
             int changed = 0;
             int unchanged = 0;
             int failed = 0;

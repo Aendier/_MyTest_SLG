@@ -25,8 +25,12 @@ namespace UIR.EditorTools
         public bool Enabled = true;
 
         [LabelText("文件夹列表")]
-        [Tooltip("同一套压缩格式可关联多个文件夹；重叠规则按列表顺序匹配")]
+        [Tooltip("同一套压缩格式可关联多个文件夹；与其他启用规则重叠时会列为冲突")]
         public List<DefaultAsset> Folders = new List<DefaultAsset>();
+
+        [LabelText("排除文件夹列表")]
+        [Tooltip("命中包含目录后，再排除这些目录及其所有子文件夹；例如选择 A 并排除 A/B")]
+        public List<DefaultAsset> ExcludedFolders = new List<DefaultAsset>();
 
         [LabelText("包含子文件夹")]
         public bool IncludeSubfolders = true;
@@ -54,14 +58,41 @@ namespace UIR.EditorTools
                 if (!AssetDatabase.IsValidFolder(folder))
                     continue;
                 folder = folder.Replace('\\', '/').TrimEnd('/');
-                if (IncludeSubfolders && assetPath.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase))
-                    return true;
-                int slash = assetPath.LastIndexOf('/');
-                if (!IncludeSubfolders && slash >= 0 && assetPath.Substring(0, slash).Equals(folder, StringComparison.OrdinalIgnoreCase))
+                bool included = IncludeSubfolders && assetPath.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase);
+                if (!IncludeSubfolders)
+                {
+                    int slash = assetPath.LastIndexOf('/');
+                    included = slash >= 0 && assetPath.Substring(0, slash).Equals(folder, StringComparison.OrdinalIgnoreCase);
+                }
+
+                if (included && !IsExcluded(assetPath))
                     return true;
             }
             return false;
         }
+
+        private bool IsExcluded(string assetPath)
+        {
+            if (ExcludedFolders == null)
+                return false;
+
+            foreach (DefaultAsset folderAsset in ExcludedFolders)
+            {
+                if (folderAsset == null)
+                    continue;
+
+                string folder = AssetDatabase.GetAssetPath(folderAsset);
+                if (string.IsNullOrEmpty(folder) || !AssetDatabase.IsValidFolder(folder))
+                    continue;
+
+                folder = folder.Replace('\\', '/').TrimEnd('/');
+                if (assetPath.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+
+            return false;
+        }
+
     }
 
     /// <summary>独立保存压缩规则，只由窗口手动应用，不参与图片自动导入。</summary>
@@ -70,7 +101,7 @@ namespace UIR.EditorTools
         public const string AssetPath = "Assets/_MyTest_SLG/Editor/TextureCompressionConfig.asset";
 
         [LabelText("压缩规则列表")]
-        [Tooltip("第一条命中规则生效；每条规则有独立的格式和文件夹列表")]
+        [Tooltip("每条规则有独立的格式和文件夹列表；同一资源命中多条规则时禁止应用")]
         public List<TextureCompressionRule> Rules = new List<TextureCompressionRule>();
 
         public static TextureCompressionConfig LoadOrCreate()
@@ -86,14 +117,38 @@ namespace UIR.EditorTools
 
         public TextureCompressionRule FindRule(string assetPath)
         {
+            List<TextureCompressionRule> matches = FindMatchingRules(assetPath);
+            return matches.Count > 0 ? matches[0] : null;
+        }
+
+        public List<TextureCompressionRule> FindMatchingRules(string assetPath)
+        {
+            var matches = new List<TextureCompressionRule>();
             if (Rules == null)
-                return null;
+                return matches;
+
             foreach (TextureCompressionRule rule in Rules)
             {
                 if (rule != null && rule.Matches(assetPath))
-                    return rule;
+                    matches.Add(rule);
             }
-            return null;
+
+            return matches;
+        }
+
+        public List<string> FindConflictingAssetPaths(List<string> paths)
+        {
+            var conflicts = new List<string>();
+            if (paths == null)
+                return conflicts;
+
+            foreach (string path in paths)
+            {
+                if (FindMatchingRules(path).Count > 1)
+                    conflicts.Add(path);
+            }
+
+            return conflicts;
         }
 
         public List<string> FindCandidateAssetPaths()
