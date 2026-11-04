@@ -94,8 +94,8 @@ namespace UIR.EditorTools
         [MenuItem("UIR/贴图压缩测试", false, 307)]
         private static void Menu_TextureCompression()
         {
-            // 压缩规则与导入规则共用配置，避免两个入口维护不同的文件夹映射。
-            ImageImportSettingsWindow.Open();
+            // 压缩格式单独配置和手动应用，避免触发通用导入预设。
+            TextureCompressionWindow.Open();
         }
     }
 }

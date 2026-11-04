@@ -22,3 +22,11 @@ MonoBehaviour:
     Preset: {fileID: 2655988077585873504, guid: 6a3a045a6100da242a138806a1d8d4e0,
       type: 2}
     IncludeSubfolders: 1
+    ApplyCompression: 1
+    CompressionPlatform: 0
+    CompressionFormat: 50
+    OverrideMaxSize: 1
+    MaxTextureSize: 2048
+    OverrideCompressionQuality: 0
+    CompressionQuality: 50
+    IncludeSpriteAtlases: 1
