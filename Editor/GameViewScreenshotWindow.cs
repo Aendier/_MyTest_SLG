@@ -37,6 +37,7 @@ namespace UIR.EditorTools
         private string m_lastMessage;       // 底部状态提示
         private MessageType m_lastMessageType = MessageType.None;
 
+        [MenuItem("UIR/Game 截图", false, 301)]
         public static void Open()
         {
             var window = GetWindow<GameViewScreenshotWindow>("Game 截图");

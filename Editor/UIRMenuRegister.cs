@@ -7,7 +7,7 @@ namespace UIR.EditorTools
 {
     /// <summary>
     /// UIR 工具集统一菜单入口
-    /// 后续所有 UIR 相关工具均在此处注册菜单项
+    /// 通用工具在此注册，独立工具在各自脚本中注册菜单项
     /// </summary>
     public static class UIRMenuRegister
     {
@@ -53,12 +53,6 @@ namespace UIR.EditorTools
         private static void Menu_ImageSimilaritySearch()
         {
             ImageSimilaritySearchWindow.Open();
-        }
-
-        [MenuItem("UIR/Game 截图", false, 301)]
-        private static void Menu_GameViewScreenshot()
-        {
-            GameViewScreenshotWindow.Open();
         }
 
         [MenuItem("UIR/ComfyUI 图片批量高清化", false, 302)]
