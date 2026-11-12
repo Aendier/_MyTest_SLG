@@ -269,8 +269,8 @@ namespace UIR.EditorTools
             {
                 EditorGUILayout.Space(4);
                 EditorGUILayout.LabelField("将创建/更新", EditorStyles.miniBoldLabel);
-                int show = Mathf.Min(_plans.Count, 40);
-                for (int i = 0; i < show; i++)
+                // 外层已有滚动视图，完整显示计划，避免名称靠后的待新建图集被隐藏。
+                for (int i = 0; i < _plans.Count; i++)
                 {
                     AtlasPlan p = _plans[i];
                     string state;
@@ -292,11 +292,6 @@ namespace UIR.EditorTools
                     }
 
                     EditorGUILayout.LabelField($"  [{state}] {p.AtlasName}.spriteatlas  ({p.SpriteCount} sprites)");
-                }
-
-                if (_plans.Count > show)
-                {
-                    EditorGUILayout.LabelField($"  ... 另有 {_plans.Count - show} 项");
                 }
             }
 
@@ -499,7 +494,14 @@ namespace UIR.EditorTools
 
             ValidatePackableFolderNesting();
             CollectEmptyFolders();
-            _plans.Sort((a, b) => string.CompareOrdinal(a.AtlasName, b.AtlasName));
+            // 待处理项优先展示，同组内按名称排序，便于先确认缺失或需要修复的图集。
+            _plans.Sort((a, b) =>
+            {
+                bool aNeedsSync = !a.AtlasExists || a.NeedsMigrate || a.NeedsPackableUpdate;
+                bool bNeedsSync = !b.AtlasExists || b.NeedsMigrate || b.NeedsPackableUpdate;
+                int stateOrder = bNeedsSync.CompareTo(aNeedsSync);
+                return stateOrder != 0 ? stateOrder : string.CompareOrdinal(a.AtlasName, b.AtlasName);
+            });
             Repaint();
         }
 
