@@ -64,9 +64,8 @@ namespace UIR.EditorTools.Git
         /// <summary>
         /// 打开 UGit GUI，定位到目标路径。
         /// </summary>
-        /// <param name="command">git 动作，如 commit、pull；用于日志，UGit 以路径打开仓库后由 GUI 完成提交/更新</param>
         /// <param name="targetPath">目标路径（不带尾部斜杠）</param>
-        public static void OpenUGitGui(string command, string targetPath)
+        public static void OpenUGitGui(string targetPath)
         {
             // 强制去除尾部斜杠，避免客户端解析异常
             string cleanPath = targetPath.TrimEnd('\\', '/');
@@ -82,7 +81,7 @@ namespace UIR.EditorTools.Git
                 };
 
                 Process.Start(startInfo);
-                Debug.Log($"[UIR/Git] 已打开 UGit {command} 面板: {cleanPath}");
+                Debug.Log($"[UIR/Git] 已打开 UGit: {cleanPath}");
             }
             catch (Exception e)
             {

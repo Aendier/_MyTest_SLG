@@ -5,7 +5,7 @@ using UnityEngine;
 namespace UIR.EditorTools.Git
 {
     /// <summary>
-    /// Git 工具入口 - 直接调用 UGit GUI
+    /// UGit 工具入口
     /// </summary>
     public static class GitTools
     {
@@ -44,36 +44,18 @@ namespace UIR.EditorTools.Git
             return Directory.Exists(gitPath) || File.Exists(gitPath);
         }
 
-        // GameAssets 路径，强制去除尾部斜杠
-        private static string GameAssetsPath => Path.GetFullPath(Path.Combine(Application.dataPath, "GameAssets"))
-            .TrimEnd('\\', '/');
-
         /// <summary>
-        /// 打开 UGit 提交面板 (GameAssets)
+        /// 用 Git 仓库根目录打开 UGit。
         /// </summary>
-        public static void CommitGameAssets()
-        {
-            if (!Directory.Exists(GameAssetsPath))
-            {
-                EditorUtility.DisplayDialog("Git 提交", $"目录不存在:\n{GameAssetsPath}", "确定");
-                return;
-            }
-
-            UGitHelper.OpenUGitGui("commit", GameAssetsPath);
-        }
-
-        /// <summary>
-        /// 打开 UGit 更新面板 (整个仓库)
-        /// </summary>
-        public static void UpdateProject()
+        public static void OpenUGit()
         {
             if (!Directory.Exists(ProjectRootPath))
             {
-                EditorUtility.DisplayDialog("Git 更新", $"仓库根目录不存在:\n{ProjectRootPath}", "确定");
+                EditorUtility.DisplayDialog("打开 UGit", $"Git 仓库根目录不存在:\n{ProjectRootPath}", "确定");
                 return;
             }
 
-            UGitHelper.OpenUGitGui("pull", ProjectRootPath);
+            UGitHelper.OpenUGitGui(ProjectRootPath);
         }
     }
 }

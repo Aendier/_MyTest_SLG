@@ -1,5 +1,4 @@
 using UnityEditor;
-using UIR.EditorTools.Svn;
 using UIR.EditorTools.Git;
 using ComfyUIUpscaler.Editor;
 
@@ -11,32 +10,12 @@ namespace UIR.EditorTools
     /// </summary>
     public static class UIRMenuRegister
     {
-        // ==================== SVN 工具 ====================
-        
-        [MenuItem("UIR/提交资源", false, 100)]
-        private static void Menu_SvnCommit()
-        {
-            SvnTools.CommitGameAssets();
-        }
+        // ==================== UGit ====================
 
-        [MenuItem("UIR/更新工程", false, 101)]
-        private static void Menu_SvnUpdate()
+        [MenuItem("UIR/打开 UGit", false, 100)]
+        private static void Menu_OpenUGit()
         {
-            SvnTools.UpdateProject();
-        }
-
-        // ==================== Git 工具（UGit） ====================
-
-        [MenuItem("UIR/Git 提交资源", false, 102)]
-        private static void Menu_GitCommit()
-        {
-            GitTools.CommitGameAssets();
-        }
-
-        [MenuItem("UIR/Git 更新工程", false, 103)]
-        private static void Menu_GitUpdate()
-        {
-            GitTools.UpdateProject();
+            GitTools.OpenUGit();
         }
 
         // ==================== UI 工具 ====================
