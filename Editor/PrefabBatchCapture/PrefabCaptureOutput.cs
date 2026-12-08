@@ -79,25 +79,7 @@ namespace UIR.EditorTools.PrefabCapture
             {
                 using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, true))
                 {
-                    WriteContentTypes(zip, sheets);
-                    WriteRelationships(zip, "_rels/.rels", new[] { new Relationship("rId1", "officeDocument", "xl/workbook.xml") });
-                    Xml(zip, "xl/workbook.xml", x =>
-                    {
-                        x.WriteStartElement("workbook", SheetNs);
-                        x.WriteAttributeString("xmlns", "r", null, RelNs);
-                        x.WriteStartElement("sheets", SheetNs);
-                        for (int i = 0; i < sheets.Count; ++i)
-                        {
-                            x.WriteStartElement("sheet", SheetNs);
-                            x.WriteAttributeString("name", sheets[i].Name);
-                            x.WriteAttributeString("sheetId", (i + 1).ToString());
-                            x.WriteAttributeString("r", "id", RelNs, "rId" + (i + 1));
-                            x.WriteEndElement();
-                        }
-                        x.WriteEndElement(); x.WriteEndElement();
-                    });
-                    WriteRelationships(zip, "xl/_rels/workbook.xml.rels", sheets.Select((sheet, i) =>
-                        new Relationship("rId" + (i + 1), "worksheet", "worksheets/sheet" + (i + 1) + ".xml")));
+                    WriteWorkbookHeader(zip, sheets.Select(sheet => (sheet.Name, sheet.Images.Count > 0)).ToArray());
                     for (int i = 0; i < sheets.Count; ++i)
                     {
                         int sheetId = i + 1;
@@ -120,6 +102,113 @@ namespace UIR.EditorTools.PrefabCapture
                     }
                 }
             });
+        }
+
+        // 复用工作簿和绘图封装，每次只在内存中保留正在写入的缩略图。
+        internal static void WriteImageList(string path, IReadOnlyList<string> names, int thumbnailSize,
+            Func<int, (byte[] Png, int Width, int Height)> loadImage)
+        {
+            AtomicWrite(path, stream =>
+            {
+                using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, true))
+                {
+                    bool hasImages = names.Count > 0;
+                    WriteWorkbookHeader(zip, new[] { (Name: "大尺寸图片", HasImages: hasImages) });
+
+                    var imageSizes = new (int Width, int Height)[names.Count];
+                    var links = new List<Relationship>(names.Count);
+                    for (int index = 0; index < names.Count; index++)
+                    {
+                        var image = loadImage(index);
+                        imageSizes[index] = (image.Width, image.Height);
+                        string fileName = "image" + (index + 1) + ".png";
+                        links.Add(new Relationship("rId" + (index + 1), "image", "../media/" + fileName));
+                        using (var entry = zip.CreateEntry("xl/media/" + fileName, CompressionLevel.NoCompression).Open())
+                        {
+                            entry.Write(image.Png, 0, image.Png.Length);
+                        }
+                    }
+
+                    WriteImageListSheet(zip, names, thumbnailSize, imageSizes, hasImages);
+                    if (hasImages)
+                    {
+                        WriteRelationships(zip, "xl/worksheets/_rels/sheet1.xml.rels",
+                            new[] { new Relationship("rId1", "drawing", "../drawings/drawing1.xml") });
+                        WriteRelationships(zip, "xl/drawings/_rels/drawing1.xml.rels", links);
+                        WriteDrawing(zip, 1, x =>
+                        {
+                            for (int index = 0; index < names.Count; index++)
+                            {
+                                var size = imageSizes[index];
+                                const long emusPerPixel = 9525;
+                                WriteImageAnchor(x, 2, index + 1, index + 1, size.Width * emusPerPixel,
+                                    size.Height * emusPerPixel, "图片 " + (index + 1));
+                            }
+                        });
+                    }
+                }
+            });
+        }
+
+        private static void WriteImageListSheet(ZipArchive zip, IReadOnlyList<string> names, int thumbnailSize,
+            (int Width, int Height)[] imageSizes, bool hasImages)
+        {
+            Xml(zip, "xl/worksheets/sheet1.xml", x =>
+            {
+                x.WriteStartElement("worksheet", SheetNs);
+                x.WriteAttributeString("xmlns", "r", null, RelNs);
+                WriteColumns(x, 9, 60, (thumbnailSize + 16) / 7.0);
+                x.WriteStartElement("sheetData", SheetNs);
+                WriteRow(x, 1, new[] { "序号", "名字", "图片" }, 24);
+                for (int index = 0; index < names.Count; index++)
+                {
+                    string row = (index + 2).ToString(CultureInfo.InvariantCulture);
+                    x.WriteStartElement("row", SheetNs);
+                    x.WriteAttributeString("r", row);
+                    x.WriteAttributeString("ht", Math.Max(20, (imageSizes[index].Height + 12) * 0.75)
+                        .ToString(CultureInfo.InvariantCulture));
+                    x.WriteAttributeString("customHeight", "1");
+
+                    // 序号写成数值，文件名写成纯文本，等号开头的名字不会被当成公式。
+                    x.WriteStartElement("c", SheetNs);
+                    x.WriteAttributeString("r", "A" + row);
+                    x.WriteElementString("v", SheetNs, (index + 1).ToString(CultureInfo.InvariantCulture));
+                    x.WriteEndElement();
+                    WriteTextCell(x, "B" + row, names[index]);
+                    x.WriteEndElement();
+                }
+                x.WriteEndElement();
+                if (hasImages)
+                {
+                    x.WriteStartElement("drawing", SheetNs);
+                    x.WriteAttributeString("r", "id", RelNs, "rId1");
+                    x.WriteEndElement();
+                }
+                x.WriteEndElement();
+            });
+        }
+
+        private static void WriteWorkbookHeader(ZipArchive zip, IReadOnlyList<(string Name, bool HasImages)> sheets)
+        {
+            WriteContentTypes(zip, sheets);
+            WriteRelationships(zip, "_rels/.rels", new[] { new Relationship("rId1", "officeDocument", "xl/workbook.xml") });
+            Xml(zip, "xl/workbook.xml", x =>
+            {
+                x.WriteStartElement("workbook", SheetNs);
+                x.WriteAttributeString("xmlns", "r", null, RelNs);
+                x.WriteStartElement("sheets", SheetNs);
+                for (int i = 0; i < sheets.Count; ++i)
+                {
+                    x.WriteStartElement("sheet", SheetNs);
+                    x.WriteAttributeString("name", sheets[i].Name);
+                    x.WriteAttributeString("sheetId", (i + 1).ToString());
+                    x.WriteAttributeString("r", "id", RelNs, "rId" + (i + 1));
+                    x.WriteEndElement();
+                }
+                x.WriteEndElement(); x.WriteEndElement();
+            });
+            WriteRelationships(zip, "xl/_rels/workbook.xml.rels", sheets.Select((sheet, i) =>
+                new Relationship("rId" + (i + 1), "worksheet", "worksheets/sheet" + (i + 1) + ".xml")));
         }
 
         private sealed class WorksheetData
@@ -190,16 +279,7 @@ namespace UIR.EditorTools.PrefabCapture
                 x.WriteAttributeString("ySplit", "1"); x.WriteAttributeString("topLeftCell", "A2");
                 x.WriteAttributeString("activePane", "bottomLeft"); x.WriteAttributeString("state", "frozen");
                 x.WriteEndElement(); x.WriteEndElement(); x.WriteEndElement();
-                x.WriteStartElement("cols", SheetNs);
-                double[] widths = { 9, (manifest.ThumbnailSize + 16) / 7.0, 36, 90, 55 };
-                for (int i = 0; i < widths.Length; ++i)
-                {
-                    x.WriteStartElement("col", SheetNs);
-                    x.WriteAttributeString("min", (i + 1).ToString()); x.WriteAttributeString("max", (i + 1).ToString());
-                    x.WriteAttributeString("width", widths[i].ToString(CultureInfo.InvariantCulture));
-                    x.WriteAttributeString("customWidth", "1"); x.WriteEndElement();
-                }
-                x.WriteEndElement();
+                WriteColumns(x, 9, (manifest.ThumbnailSize + 16) / 7.0, 36, 90, 55);
                 x.WriteStartElement("sheetData", SheetNs);
                 WriteRow(x, 1, new[] { "序号", "截图", "名称", "路径", "状态/错误" }, 24);
                 for (int i = 0; i < sheet.Rows.Count; ++i)
@@ -220,20 +300,38 @@ namespace UIR.EditorTools.PrefabCapture
             });
         }
 
+        private static void WriteColumns(XmlWriter x, params double[] widths)
+        {
+            x.WriteStartElement("cols", SheetNs);
+            for (int i = 0; i < widths.Length; ++i)
+            {
+                x.WriteStartElement("col", SheetNs);
+                x.WriteAttributeString("min", (i + 1).ToString()); x.WriteAttributeString("max", (i + 1).ToString());
+                x.WriteAttributeString("width", widths[i].ToString(CultureInfo.InvariantCulture));
+                x.WriteAttributeString("customWidth", "1"); x.WriteEndElement();
+            }
+            x.WriteEndElement();
+        }
+
         private static void WriteRow(XmlWriter x, int rowIndex, string[] cells, double height)
         {
             x.WriteStartElement("row", SheetNs); x.WriteAttributeString("r", rowIndex.ToString());
             x.WriteAttributeString("ht", height.ToString(CultureInfo.InvariantCulture)); x.WriteAttributeString("customHeight", "1");
             for (int i = 0; i < cells.Length; ++i)
             {
-                x.WriteStartElement("c", SheetNs); x.WriteAttributeString("r", ((char)('A' + i)).ToString() + rowIndex);
-                // inlineStr 不把名称中的 '=' 等字符当公式，且不依赖共享字符串表。
-                x.WriteAttributeString("t", "inlineStr"); x.WriteStartElement("is", SheetNs); x.WriteStartElement("t", SheetNs);
-                x.WriteAttributeString("xml", "space", "http://www.w3.org/XML/1998/namespace", "preserve");
-                x.WriteString(CleanText(cells[i]));
-                x.WriteEndElement(); x.WriteEndElement(); x.WriteEndElement();
+                WriteTextCell(x, ((char)('A' + i)).ToString() + rowIndex, cells[i]);
             }
             x.WriteEndElement();
+        }
+
+        private static void WriteTextCell(XmlWriter x, string address, string value)
+        {
+            x.WriteStartElement("c", SheetNs); x.WriteAttributeString("r", address);
+            // inlineStr 不把名称中的 '=' 等字符当公式，且不依赖共享字符串表。
+            x.WriteAttributeString("t", "inlineStr"); x.WriteStartElement("is", SheetNs); x.WriteStartElement("t", SheetNs);
+            x.WriteAttributeString("xml", "space", "http://www.w3.org/XML/1998/namespace", "preserve");
+            x.WriteString(CleanText(value));
+            x.WriteEndElement(); x.WriteEndElement(); x.WriteEndElement();
         }
 
         private static string CleanText(string value)
@@ -253,35 +351,50 @@ namespace UIR.EditorTools.PrefabCapture
         private static void WriteDrawing(ZipArchive zip, CaptureManifest manifest, WorksheetData sheet, int sheetId)
         {
             List<CaptureRow> images = sheet.Images;
-            Xml(zip, "xl/drawings/drawing" + sheetId + ".xml", x =>
+            WriteDrawing(zip, sheetId, x =>
             {
-                x.WriteStartElement("xdr", "wsDr", DrawingNs); x.WriteAttributeString("xmlns", "a", null, ArtNs);
                 for (int i = 0; i < images.Count; ++i)
                 {
                     int rowIndex = sheet.Rows.IndexOf(images[i]) + 1;
                     double scale = (double)manifest.ThumbnailSize / Math.Max(manifest.Width, manifest.Height);
                     long cx = (long)(manifest.Width * scale * 9525), cy = (long)(manifest.Height * scale * 9525);
-                    x.WriteStartElement("xdr", "oneCellAnchor", DrawingNs);
-                    x.WriteStartElement("xdr", "from", DrawingNs);
-                    Element(x, "col", "1"); Element(x, "colOff", "57150"); Element(x, "row", rowIndex.ToString()); Element(x, "rowOff", "57150");
-                    x.WriteEndElement();
-                    x.WriteStartElement("xdr", "ext", DrawingNs); x.WriteAttributeString("cx", cx.ToString()); x.WriteAttributeString("cy", cy.ToString()); x.WriteEndElement();
-                    x.WriteStartElement("xdr", "pic", DrawingNs);
-                    x.WriteStartElement("xdr", "nvPicPr", DrawingNs);
-                    x.WriteStartElement("xdr", "cNvPr", DrawingNs); x.WriteAttributeString("id", (i + 1).ToString());
-                    x.WriteAttributeString("name", "Prefab " + images[i].Number); x.WriteEndElement();
-                    x.WriteStartElement("xdr", "cNvPicPr", DrawingNs); x.WriteEndElement(); x.WriteEndElement();
-                    x.WriteStartElement("xdr", "blipFill", DrawingNs);
-                    x.WriteStartElement("a", "blip", ArtNs); x.WriteAttributeString("r", "embed", RelNs, "rId" + (i + 1)); x.WriteEndElement();
-                    x.WriteStartElement("a", "stretch", ArtNs); x.WriteStartElement("a", "fillRect", ArtNs); x.WriteEndElement(); x.WriteEndElement(); x.WriteEndElement();
-                    x.WriteStartElement("xdr", "spPr", DrawingNs);
-                    x.WriteStartElement("a", "prstGeom", ArtNs); x.WriteAttributeString("prst", "rect");
-                    x.WriteStartElement("a", "avLst", ArtNs); x.WriteEndElement(); x.WriteEndElement(); x.WriteEndElement();
-                    x.WriteEndElement();
-                    x.WriteStartElement("xdr", "clientData", DrawingNs); x.WriteEndElement(); x.WriteEndElement();
+                    WriteImageAnchor(x, 1, rowIndex, i + 1, cx, cy, "Prefab " + images[i].Number);
                 }
+            });
+        }
+
+        private static void WriteDrawing(ZipArchive zip, int sheetId, Action<XmlWriter> writeImages)
+        {
+            Xml(zip, "xl/drawings/drawing" + sheetId + ".xml", x =>
+            {
+                x.WriteStartElement("xdr", "wsDr", DrawingNs);
+                x.WriteAttributeString("xmlns", "a", null, ArtNs);
+                writeImages(x);
                 x.WriteEndElement();
             });
+        }
+
+        private static void WriteImageAnchor(XmlWriter x, int columnIndex, int rowIndex, int imageId,
+            long cx, long cy, string name)
+        {
+            x.WriteStartElement("xdr", "oneCellAnchor", DrawingNs);
+            x.WriteStartElement("xdr", "from", DrawingNs);
+            Element(x, "col", columnIndex.ToString()); Element(x, "colOff", "57150"); Element(x, "row", rowIndex.ToString()); Element(x, "rowOff", "57150");
+            x.WriteEndElement();
+            x.WriteStartElement("xdr", "ext", DrawingNs); x.WriteAttributeString("cx", cx.ToString()); x.WriteAttributeString("cy", cy.ToString()); x.WriteEndElement();
+            x.WriteStartElement("xdr", "pic", DrawingNs);
+            x.WriteStartElement("xdr", "nvPicPr", DrawingNs);
+            x.WriteStartElement("xdr", "cNvPr", DrawingNs); x.WriteAttributeString("id", imageId.ToString());
+            x.WriteAttributeString("name", name); x.WriteEndElement();
+            x.WriteStartElement("xdr", "cNvPicPr", DrawingNs); x.WriteEndElement(); x.WriteEndElement();
+            x.WriteStartElement("xdr", "blipFill", DrawingNs);
+            x.WriteStartElement("a", "blip", ArtNs); x.WriteAttributeString("r", "embed", RelNs, "rId" + imageId); x.WriteEndElement();
+            x.WriteStartElement("a", "stretch", ArtNs); x.WriteStartElement("a", "fillRect", ArtNs); x.WriteEndElement(); x.WriteEndElement(); x.WriteEndElement();
+            x.WriteStartElement("xdr", "spPr", DrawingNs);
+            x.WriteStartElement("a", "prstGeom", ArtNs); x.WriteAttributeString("prst", "rect");
+            x.WriteStartElement("a", "avLst", ArtNs); x.WriteEndElement(); x.WriteEndElement(); x.WriteEndElement();
+            x.WriteEndElement();
+            x.WriteStartElement("xdr", "clientData", DrawingNs); x.WriteEndElement(); x.WriteEndElement();
         }
 
         private static void Element(XmlWriter x, string name, string value) { x.WriteElementString("xdr", name, DrawingNs, value); }
@@ -306,7 +419,7 @@ namespace UIR.EditorTools.PrefabCapture
             });
         }
 
-        private static void WriteContentTypes(ZipArchive zip, List<WorksheetData> sheets)
+        private static void WriteContentTypes(ZipArchive zip, IReadOnlyList<(string Name, bool HasImages)> sheets)
         {
             const string ns = "http://schemas.openxmlformats.org/package/2006/content-types";
             Xml(zip, "[Content_Types].xml", x =>
@@ -323,7 +436,7 @@ namespace UIR.EditorTools.PrefabCapture
                 {
                     x.WriteStartElement("Override", ns); x.WriteAttributeString("PartName", "/xl/worksheets/sheet" + (i + 1) + ".xml");
                     x.WriteAttributeString("ContentType", "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"); x.WriteEndElement();
-                    if (sheets[i].Images.Count == 0) continue;
+                    if (!sheets[i].HasImages) continue;
                     x.WriteStartElement("Override", ns); x.WriteAttributeString("PartName", "/xl/drawings/drawing" + (i + 1) + ".xml");
                     x.WriteAttributeString("ContentType", "application/vnd.openxmlformats-officedocument.drawing+xml"); x.WriteEndElement();
                 }

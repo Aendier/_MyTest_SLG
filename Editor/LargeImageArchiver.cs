@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using UIR.EditorTools.PrefabCapture;
 using UnityEditor;
 using UnityEngine;
 
@@ -32,6 +33,8 @@ namespace UIR.EditorTools
             Nested,       // 展开 UI_X_Child 为 UI_X/Child/file.png，并保留其它目录层级
             FullSemantic, // 将相对目录层级拼成语义目录：UI_X_Child/file.png
         }
+
+        private const int ExportThumbnailSize = 160;
 
         // 源文件夹与目标文件夹（限定为工程内文件夹）
         private DefaultAsset _sourceFolder;
@@ -114,6 +117,14 @@ namespace UIR.EditorTools
                     }
                 }
 
+                using (new EditorGUI.DisabledScope(_previewItems.Count == 0))
+                {
+                    if (GUILayout.Button("导出表格", GUILayout.Height(28f)))
+                    {
+                        ExportPreview();
+                    }
+                }
+
                 using (new EditorGUI.DisabledScope(!sourceValid || !targetValid || _previewItems.Count == 0))
                 {
                     if (GUILayout.Button($"执行移动（{_previewItems.Count}）", GUILayout.Height(28f)))
@@ -193,6 +204,119 @@ namespace UIR.EditorTools
             }
 
             Debug.Log($"[大尺寸图片归档] 扫描完成：命中 {_previewItems.Count} 张（阈值 {_pixelThreshold}px，模式 {_sizeMode}）。");
+        }
+
+        private void ExportPreview()
+        {
+            string path = EditorUtility.SaveFilePanel("导出图片预览表格",
+                Path.GetDirectoryName(Application.dataPath), "大尺寸图片预览", "xlsx");
+            if (string.IsNullOrEmpty(path))
+            {
+                return;
+            }
+
+            try
+            {
+                WritePreviewWorkbook(path);
+                EditorUtility.DisplayDialog("导出完成", $"已导出 {_previewItems.Count} 张图片。\n{path}", "确定");
+            }
+            catch (OperationCanceledException)
+            {
+                // 取消时写表组件会清理临时文件，当前预览仍可重试。
+            }
+            catch (Exception exception)
+            {
+                Framework.Log.Debug($"[大尺寸图片归档] 导出失败：{exception}");
+                EditorUtility.DisplayDialog("导出失败", exception.Message, "确定");
+            }
+        }
+
+        private void WritePreviewWorkbook(string path)
+        {
+            // 按窗口中的预览顺序导出，保存位置与归档目标目录独立。
+            string[] names = _previewItems.ConvertAll(item => Path.GetFileName(item.AssetPath)).ToArray();
+            try
+            {
+                PrefabCaptureOutput.WriteImageList(path, names, ExportThumbnailSize, index =>
+                {
+                    PreviewItem item = _previewItems[index];
+                    if (EditorUtility.DisplayCancelableProgressBar("导出图片预览表格", item.AssetPath, (float)index / names.Length))
+                    {
+                        throw new OperationCanceledException();
+                    }
+
+                    try
+                    {
+                        return CreateExportThumbnail(item);
+                    }
+                    catch (Exception exception)
+                    {
+                        throw new InvalidOperationException($"无法为以下资源生成缩略图：\n{item.AssetPath}\n{exception.Message}", exception);
+                    }
+                });
+            }
+            finally
+            {
+                EditorUtility.ClearProgressBar();
+            }
+        }
+
+        private static (byte[] Png, int Width, int Height) CreateExportThumbnail(PreviewItem item)
+        {
+            Texture texture = AssetDatabase.LoadAssetAtPath<Texture>(item.AssetPath);
+            if (texture == null)
+            {
+                throw new InvalidOperationException("找不到贴图，请重新扫描预览。");
+            }
+
+            float scale = Mathf.Min(1f, ExportThumbnailSize / (float)Mathf.Max(item.Width, item.Height));
+            int width = Mathf.Max(1, Mathf.RoundToInt(item.Width * scale));
+            int height = Mathf.Max(1, Mathf.RoundToInt(item.Height * scale));
+
+            Texture2D thumbnail = null;
+            Texture2D assetPreview = null;
+            UnityEditor.Editor previewEditor = null;
+            RenderTexture target = null;
+            RenderTexture previousTarget = RenderTexture.active;
+            bool previousSrgbWrite = GL.sRGBWrite;
+            try
+            {
+                if (!(texture is Texture2D source))
+                {
+                    // Cubemap 等非二维贴图使用 Unity 的资源预览获得可嵌入的平面图。
+                    previewEditor = UnityEditor.Editor.CreateEditor(texture);
+                    assetPreview = previewEditor?.RenderStaticPreview(item.AssetPath, null, width, height);
+                    source = assetPreview;
+                    if (source == null)
+                    {
+                        throw new InvalidOperationException("Unity 无法生成该贴图类型的预览。");
+                    }
+                }
+
+                // 通过渲染读回缩略图，避免变更源贴图的 Read/Write 导入设置。
+                target = RenderTexture.GetTemporary(width, height, 0, RenderTextureFormat.ARGB32);
+                GL.sRGBWrite = target.sRGB;
+                Graphics.Blit(source, target);
+                RenderTexture.active = target;
+                thumbnail = new Texture2D(width, height, TextureFormat.RGBA32, false);
+                thumbnail.ReadPixels(new Rect(0, 0, width, height), 0, 0);
+                byte[] png = thumbnail.EncodeToPNG();
+                if (png == null || png.Length == 0)
+                {
+                    throw new InvalidOperationException("缩略图编码失败。");
+                }
+
+                return (png, width, height);
+            }
+            finally
+            {
+                RenderTexture.active = previousTarget;
+                GL.sRGBWrite = previousSrgbWrite;
+                if (target != null) RenderTexture.ReleaseTemporary(target);
+                if (thumbnail != null) DestroyImmediate(thumbnail);
+                if (assetPreview != null) DestroyImmediate(assetPreview);
+                if (previewEditor != null) DestroyImmediate(previewEditor);
+            }
         }
 
         /// <summary>
