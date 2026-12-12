@@ -11,7 +11,9 @@ namespace UIR.EditorTools.Git
     /// </summary>
     public static class GitTools
     {
-        private const string ShowLogMenuPath = "Assets/ShowLogInUGit";
+        private const string ShowLogMenuPath = "Assets/Show log in UGit";
+        // 与内置 Show in Explorer 同组，避免自定义项落到 Project 右键菜单底部。
+        private const int ShowLogMenuPriority = 20;
 
         // 项目根目录：从 Assets 向上查找 Git 仓库根（含 .git 的目录），强制去除尾部斜杠
         private static string ProjectRootPath => FindGitWorkingCopyRoot();
@@ -62,14 +64,14 @@ namespace UIR.EditorTools.Git
             UGitHelper.OpenUGitGui(ProjectRootPath);
         }
 
-        [MenuItem(ShowLogMenuPath, false, 1000)]
+        [MenuItem(ShowLogMenuPath, false, ShowLogMenuPriority)]
         private static void ShowLogInUGit()
         {
             List<string> assetPaths = GetSelectedAssetPaths();
             if (assetPaths.Count == 0)
             {
                 EditorUtility.DisplayDialog(
-                    "ShowLogInUGit",
+                    "Show log in UGit",
                     "请先在 Project 面板中选择一个或多个资源。",
                     "确定"
                 );
@@ -78,7 +80,7 @@ namespace UIR.EditorTools.Git
 
             if (assetPaths.Count > 3
                 && !EditorUtility.DisplayDialog(
-                    "ShowLogInUGit",
+                    "Show log in UGit",
                     $"已选择 {assetPaths.Count} 个资源，将同时打开 {assetPaths.Count} 个 UGit 日志窗口。\n\n是否继续？",
                     "继续",
                     "取消"))
@@ -106,7 +108,7 @@ namespace UIR.EditorTools.Git
             }
         }
 
-        [MenuItem(ShowLogMenuPath, true, 1000)]
+        [MenuItem(ShowLogMenuPath, true, ShowLogMenuPriority)]
         private static bool ValidateShowLogInUGit()
         {
             return GetSelectedAssetPaths().Count > 0;

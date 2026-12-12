@@ -107,7 +107,7 @@ namespace UIR.EditorTools.Git
             {
                 Debug.LogError($"[UIR/Git] 目标路径不存在: {cleanPath}");
                 UnityEditor.EditorUtility.DisplayDialog(
-                    "ShowLogInUGit",
+                    "Show log in UGit",
                     $"无法打开 UGit 日志。\n\n目标路径不存在:\n{cleanPath}",
                     "确定"
                 );
@@ -152,7 +152,7 @@ namespace UIR.EditorTools.Git
             {
                 Debug.LogError($"[UIR/Git] 无法打开 UGit 日志: {e.Message}\n目标路径: {cleanPath}");
                 UnityEditor.EditorUtility.DisplayDialog(
-                    "ShowLogInUGit",
+                    "Show log in UGit",
                     $"无法打开 UGit 日志。\n\n目标路径:\n{cleanPath}\n\n错误信息:\n{e.Message}",
                     "确定"
                 );
