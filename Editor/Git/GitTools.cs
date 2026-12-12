@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.IO;
 using UnityEditor;
 using UnityEngine;
@@ -9,6 +11,8 @@ namespace UIR.EditorTools.Git
     /// </summary>
     public static class GitTools
     {
+        private const string ShowLogMenuPath = "Assets/ShowLogInUGit";
+
         // 项目根目录：从 Assets 向上查找 Git 仓库根（含 .git 的目录），强制去除尾部斜杠
         private static string ProjectRootPath => FindGitWorkingCopyRoot();
 
@@ -56,6 +60,73 @@ namespace UIR.EditorTools.Git
             }
 
             UGitHelper.OpenUGitGui(ProjectRootPath);
+        }
+
+        [MenuItem(ShowLogMenuPath, false, 1000)]
+        private static void ShowLogInUGit()
+        {
+            List<string> assetPaths = GetSelectedAssetPaths();
+            if (assetPaths.Count == 0)
+            {
+                EditorUtility.DisplayDialog(
+                    "ShowLogInUGit",
+                    "请先在 Project 面板中选择一个或多个资源。",
+                    "确定"
+                );
+                return;
+            }
+
+            if (assetPaths.Count > 3
+                && !EditorUtility.DisplayDialog(
+                    "ShowLogInUGit",
+                    $"已选择 {assetPaths.Count} 个资源，将同时打开 {assetPaths.Count} 个 UGit 日志窗口。\n\n是否继续？",
+                    "继续",
+                    "取消"))
+            {
+                return;
+            }
+
+            string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
+            foreach (string assetPath in assetPaths)
+            {
+                string fullPath = Path.GetFullPath(
+                        Path.Combine(projectRoot, assetPath.Replace('/', Path.DirectorySeparatorChar)))
+                    .TrimEnd('\\', '/');
+
+                if (!File.Exists(fullPath) && !Directory.Exists(fullPath))
+                {
+                    Debug.LogWarning($"[UIR/Git] 跳过没有磁盘路径的资源: {assetPath}");
+                    continue;
+                }
+
+                if (!UGitHelper.ShowLog(fullPath))
+                {
+                    return;
+                }
+            }
+        }
+
+        [MenuItem(ShowLogMenuPath, true, 1000)]
+        private static bool ValidateShowLogInUGit()
+        {
+            return GetSelectedAssetPaths().Count > 0;
+        }
+
+        private static List<string> GetSelectedAssetPaths()
+        {
+            var assetPaths = new List<string>();
+            var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (string guid in Selection.assetGUIDs)
+            {
+                string assetPath = AssetDatabase.GUIDToAssetPath(guid);
+                if (!string.IsNullOrEmpty(assetPath) && seenPaths.Add(assetPath))
+                {
+                    assetPaths.Add(assetPath);
+                }
+            }
+
+            return assetPaths;
         }
     }
 }
